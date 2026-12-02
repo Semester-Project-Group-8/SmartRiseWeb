@@ -71,3 +71,30 @@ export async function getAllUsers() {
         return [];
     }
 }
+
+// report endpoints
+
+export async function getReports() {
+    try {
+        const response = await fetch(`${BASE_URL}/api/reports`, { headers: getAuthHeaders() });
+        if (!response.ok) throw new Error('Failed to fetch reports');
+        return await response.json();
+    } catch (error) {
+        console.error("Error fetching reports:", error);
+        return [];
+    }
+}
+
+export async function deleteReport(reportId) {
+    try {
+        const response = await fetch(`${BASE_URL}/api/reports/${reportId}`, {
+            method: 'DELETE',
+            headers: getAuthHeaders()
+        });
+        if (!response.ok) throw new Error('Failed to delete report');
+        return true;
+    } catch (error) {
+        console.error("Error deleting report:", error);
+        return false;
+    }
+}
