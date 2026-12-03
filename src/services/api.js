@@ -124,6 +124,28 @@ export async function rejectUser(id) {
         return null;
     }
 }
+export async function updateDeskMinorMajor(deskId, data) {
+    try {
+        const response = await fetch(
+            `${BASE_URL}/api/desks/${deskId}/minor-major`,
+            {
+                method: 'PATCH',
+                headers: getAuthHeaders(),
+                body: JSON.stringify(data)
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error('Failed to update desk');
+        }
+
+        return await response.json();
+    }
+    catch (error) {
+        console.error('Error updating desk:', error);
+        return null;
+    }
+}
 
 // fetch all users for admin view
 // this is used as admin login was skipped
@@ -137,5 +159,66 @@ export async function getAllUsers() {
     } catch (error) {
         console.error("Error fetching users:", error);
         return [];
+    }
+}
+
+export async function assignDesk(deskId, userId) {
+    try {
+        const response = await fetch(
+            `${BASE_URL}/api/desks/${deskId}/assignment`,
+            {
+                method: 'POST',
+                headers: getAuthHeaders(),
+                body: JSON.stringify({
+                    userId
+                })
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error('Failed to assign desk');
+        }
+
+        return await response.json();
+    }
+    catch (error) {
+        console.error('Error assigning desk:', error);
+        return null;
+    }
+    
+    
+}
+export async function unassignDesk(
+    deskId,
+    userId
+) {
+    try {
+
+        const response = await fetch(
+            `${BASE_URL}/api/desks/${deskId}/assignment`,
+            {
+                method: 'DELETE',
+                headers: getAuthHeaders(),
+                body: JSON.stringify({
+                    userId
+                })
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                'Failed to unassign desk'
+            );
+        }
+
+        return await response.json();
+    }
+    catch (error) {
+        console.error(
+            'Error unassigning desk:',
+            error
+        );
+
+        return null;
     }
 }

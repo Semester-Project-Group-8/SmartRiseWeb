@@ -83,6 +83,46 @@
     transition: background-color 0.2s;
 }
 
-    .edit-button:hover {
-        background-color: #e2e8f0;
-    }
+.edit-button:hover {
+    background-color: #e2e8f0;
+}
+
+.desk-id {
+    color: black;
+    font-weight: 400;
+    font-size: 14px;
+}
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.4);
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    z-index: 1000;
+}
+
+.modal-card {
+    width: 700px;
+    max-width: 90vw;
+    max-height: 85vh;
+
+    overflow-y: auto;
+
+    background: white;
+    border-radius: var(--border-radius-main);
+
+    padding: 24px;
+}
+
+.modal-select,
+.minor-input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--border-gray);
+    border-radius: var(--border-radius-main);
+    box-sizing: border-box;
+}
