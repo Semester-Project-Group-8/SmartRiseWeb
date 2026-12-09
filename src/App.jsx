@@ -7,6 +7,7 @@ import AdminAllDesks from './screens/AdminAllDesks';
 import AdminNewUsers from './screens/AdminNewUsers';
 import AdminReported from './screens/AdminReported';
 import AdminProfile from './screens/AdminProfile';
+import AdminPicoSetup from './screens/AdminPicoSetup';
 import './App.css';
 
 function App() {
@@ -33,6 +34,13 @@ function App() {
                                 className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}
                             >
                                 Dashboard
+                            </NavLink>
+
+                            <NavLink
+                                to="/pico"
+                                className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}
+                            >
+                                Pico Setup
                             </NavLink>
 
                             <NavLink
@@ -76,6 +84,7 @@ function App() {
                     <main className="main-content">
                         <Routes>
                             <Route path="/" element={<AdminScreen />} />
+                            <Route path="/pico" element={<AdminPicoSetup />} />
                             <Route path="/desks" element={<AdminAllDesks />} />
                             <Route path="/users" element={<AdminNewUsers />} />
                             <Route path="/reports" element={<AdminReported />} />

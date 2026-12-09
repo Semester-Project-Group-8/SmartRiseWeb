@@ -1,0 +1,477 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+    getDesks,
+    getDepartments,
+    getAllUsers,
+    updateDeskMinorMajor
+} from '../services/api';
+import './AdminPicoSetup.css';
+
+function getIdentifierFromToken() {
+    try {
+        const token = localStorage.getItem('token');
+        if (!token) return { ids: [], payload: null };
+        const base64Url = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const base64 = base64Url.padEnd(base64Url.length + ((4 - (base64Url.length % 4)) % 4), '=');
+        const payload = JSON.parse(atob(base64));
+
+        const ids = [
+            payload.nameid,
+            payload.sub,
+            payload.email,
+            payload.unique_name,
+            payload.userId,
+            payload.id,
+            payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'],
+            payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress']
+        ]
+            .filter(Boolean)
+            .map((v) => String(v).toLowerCase());
+
+        return { ids, payload };
+    } catch {
+        return { ids: [], payload: null };
+    }
+}
+
+export default function AdminPicoSetup() {
+    const [desks, setDesks] = useState([]);
+    const [adminDepartments, setAdminDepartments] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [statusMessage, setStatusMessage] = useState('');
+    const [errorMessage, setErrorMessage] = useState('');
+
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [selectedMajor, setSelectedMajor] = useState('');
+    const [minorInput, setMinorInput] = useState('');
+    const [selectedDeskIds, setSelectedDeskIds] = useState([]);
+    const [submitting, setSubmitting] = useState(false);
+
+    const loadData = async () => {
+        setLoading(true);
+        const [desksData, deptsData, usersData] = await Promise.all([
+            getDesks(),
+            getDepartments(),
+            getAllUsers()
+        ]);
+
+        const safeDesks = Array.isArray(desksData) ? desksData : [];
+        const safeDepts = Array.isArray(deptsData) ? deptsData : [];
+        const safeUsers = Array.isArray(usersData) ? usersData : [];
+
+        const { ids: tokenIds, payload } = getIdentifierFromToken();
+
+        const currentAdmin = tokenIds.length > 0
+            ? safeUsers.find((u) => {
+                const userValues = [u.id, u.email, u.userMail]
+                    .filter(Boolean)
+                    .map((v) => String(v).toLowerCase());
+                return userValues.some((v) => tokenIds.includes(v));
+            })
+            : null;
+
+        const ownedDepts = safeDepts.filter((d) => {
+            if (currentAdmin && d.adminId === currentAdmin.id) return true;
+            if (d.adminId && tokenIds.includes(String(d.adminId).toLowerCase())) return true;
+            if (d.admin?.email && tokenIds.includes(d.admin.email.toLowerCase())) return true;
+            return false;
+        });
+
+        if (ownedDepts.length === 0) {
+            console.warn('Could not match admin departments:', {
+                tokenPayload: payload,
+                departments: safeDepts,
+                users: safeUsers
+            });
+        }
+
+        setDesks(safeDesks);
+        setAdminDepartments(ownedDepts);
+        setLoading(false);
+    };
+
+    useEffect(() => {
+        loadData();
+    }, []);
+
+    const adminDeptById = useMemo(() => {
+        const map = {};
+        adminDepartments.forEach((d) => {
+            map[d.id] = d;
+        });
+        return map;
+    }, [adminDepartments]);
+
+    // unassigned desks = missing either minor OR departmentId
+    const unassignedDesks = useMemo(() => {
+        return desks.filter((d) => d.minor == null || d.departmentId == null);
+    }, [desks]);
+
+    // only show clusters that belong to one of this admin's departments 
+    const clusters = useMemo(() => {
+        const grouped = {};
+        desks.forEach((desk) => {
+            if (desk.minor == null || desk.departmentId == null) return;
+            const dept = adminDeptById[desk.departmentId];
+            if (!dept) return;
+
+            const key = `${dept.major}-${desk.minor}`;
+            if (!grouped[key]) {
+                grouped[key] = {
+                    key,
+                    major: dept.major,
+                    minor: desk.minor,
+                    desks: []
+                };
+            }
+            grouped[key].desks.push(desk);
+        });
+
+        return Object.values(grouped).sort((a, b) =>
+            a.major !== b.major ? a.major - b.major : a.minor - b.minor
+        );
+    }, [desks, adminDeptById]);
+
+    const getNextMinorForMajor = (majorValue) => {
+        const majorNum = Number(majorValue);
+        const existingMinors = clusters
+            .filter((c) => c.major === majorNum)
+            .map((c) => Number(c.minor));
+        return existingMinors.length === 0 ? 1 : Math.max(...existingMinors) + 1;
+    };
+
+    const isSuccessResponse = (res) => {
+        if (res === false || res === null) return false;
+        if (res && typeof res === 'object' && 'ok' in res) return Boolean(res.ok);
+        return true;
+    };
+
+    const openCreateModal = (presetMajor = null, presetMinor = null) => {
+        setErrorMessage('');
+        setStatusMessage('');
+
+        if (adminDepartments.length === 0) {
+            setErrorMessage('Your admin account is not assigned to any department yet.');
+            return;
+        }
+
+        const defaultMajor =
+            presetMajor !== null
+                ? String(presetMajor)
+                : String(adminDepartments[0].major);
+
+        setSelectedMajor(defaultMajor);
+        setMinorInput(
+            presetMinor !== null
+                ? String(presetMinor)
+                : String(getNextMinorForMajor(defaultMajor))
+        );
+        setSelectedDeskIds([]);
+        setIsModalOpen(true);
+    };
+
+    const handleMajorChange = (value) => {
+        setSelectedMajor(value);
+        setMinorInput(String(getNextMinorForMajor(value)));
+    };
+
+    const toggleDeskSelection = (deskId) => {
+        setSelectedDeskIds((prev) =>
+            prev.includes(deskId) ? prev.filter((id) => id !== deskId) : [...prev, deskId]
+        );
+    };
+
+    const toggleSelectAllUnassigned = () => {
+        if (selectedDeskIds.length === unassignedDesks.length) {
+            setSelectedDeskIds([]);
+        } else {
+            setSelectedDeskIds(unassignedDesks.map((d) => d.id));
+        }
+    };
+
+    const handleSaveCluster = async (e) => {
+        e.preventDefault();
+        setErrorMessage('');
+        setStatusMessage('');
+
+        if (selectedMajor === '' || Number(selectedMajor) < 0) {
+            setErrorMessage('A department is required to create a cluster.');
+            return;
+        }
+        if (minorInput === '' || Number(minorInput) < 0) {
+            setErrorMessage('Enter a valid non-negative Cluster ID (Minor).');
+            return;
+        }
+        if (selectedDeskIds.length === 0) {
+            setErrorMessage('Select at least one unassigned desk.');
+            return;
+        }
+
+        const payload = {
+            major: Number(selectedMajor),
+            minor: Number(minorInput)
+        };
+
+        setSubmitting(true);
+        const results = await Promise.all(
+            selectedDeskIds.map((deskId) => updateDeskMinorMajor(deskId, payload))
+        );
+        setSubmitting(false);
+
+        const failed = results.filter((r) => !isSuccessResponse(r));
+        if (failed.length > 0) {
+            setErrorMessage(failed[0]?.message || 'Some desks could not be assigned.');
+        } else {
+            setStatusMessage(
+                `Assigned ${selectedDeskIds.length} desk(s) to Dept Major ${selectedMajor} / Cluster #${minorInput}.`
+            );
+            setIsModalOpen(false);
+        }
+
+        await loadData();
+    };
+
+    const handleUnassignDesk = async (deskId) => {
+        setErrorMessage('');
+        setStatusMessage('');
+        const res = await updateDeskMinorMajor(deskId, { minor: null });
+        if (!isSuccessResponse(res)) {
+            setErrorMessage(res?.message || 'Failed to remove desk from cluster.');
+            return;
+        }
+        setStatusMessage('Desk removed from cluster.');
+        await loadData();
+    };
+
+    const formatDeskLabel = (desk) => {
+        return desk.externalDeskId?.trim()
+            ? desk.externalDeskId
+            : `Desk ${desk.id.slice(0, 8)}`;
+    };
+
+    if (loading) {
+        return <div className="pico-page"><p>Loading Pico setup...</p></div>;
+    }
+
+    return (
+        <div className="pico-page">
+            <div className="pico-header">
+                <div>
+                    <h2>Pico Setup</h2>
+                    <p className="pico-subtitle">
+                        {clusters.length} cluster{clusters.length === 1 ? '' : 's'}
+                        {' \u2022 '}
+                        {unassignedDesks.length} unassigned desk{unassignedDesks.length === 1 ? '' : 's'}
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    className="pico-btn-primary"
+                    onClick={() => openCreateModal()}
+                    disabled={adminDepartments.length === 0}
+                >
+                    + Create Cluster
+                </button>
+            </div>
+
+            {adminDepartments.length === 0 && (
+                <div className="pico-banner pico-banner-error">
+                    No department is linked to your admin account. Assign a department to this admin to create clusters.
+                </div>
+            )}
+
+            {statusMessage && <div className="pico-banner pico-banner-success">{statusMessage}</div>}
+            {errorMessage && !isModalOpen && (
+                <div className="pico-banner pico-banner-error">{errorMessage}</div>
+            )}
+
+            {/* existing clusters */}
+            <section className="pico-section">
+                <h3>Clusters</h3>
+                {clusters.length === 0 ? (
+                    <div className="pico-empty-card">
+                        No clusters yet. Click <strong>+ Create Cluster</strong> to assign unassigned desks.
+                    </div>
+                ) : (
+                    <div className="pico-cluster-grid">
+                        {clusters.map((cluster) => (
+                            <div key={cluster.key} className="pico-cluster-card">
+                                <div className="pico-cluster-card-header">
+                                    <div>
+                                        <h4>Cluster #{cluster.minor}</h4>
+                                        <span className="pico-badge">
+                                            {`Dept Major ${cluster.major} \u2022 Minor ${cluster.minor}`}
+                                        </span>
+                                    </div>
+                                    <span className="pico-count">
+                                        {cluster.desks.length} desk{cluster.desks.length === 1 ? '' : 's'}
+                                    </span>
+                                </div>
+
+                                <ul className="pico-desk-list">
+                                    {cluster.desks.map((desk) => (
+                                        <li key={desk.id} className="pico-desk-item">
+                                            <span>{formatDeskLabel(desk)}</span>
+                                            <button
+                                                type="button"
+                                                className="pico-btn-remove"
+                                                onClick={() => handleUnassignDesk(desk.id)}
+                                            >
+                                                Remove
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+
+                                <div className="pico-cluster-card-actions">
+                                    <button
+                                        type="button"
+                                        className="pico-btn-secondary"
+                                        onClick={() => openCreateModal(cluster.major, cluster.minor)}
+                                        disabled={unassignedDesks.length === 0}
+                                    >
+                                        + Add Desks
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </section>
+
+            {/* unassigned desks */}
+            <section className="pico-section">
+                <h3>Unassigned Desks ({unassignedDesks.length})</h3>
+                {unassignedDesks.length === 0 ? (
+                    <div className="pico-empty-card">
+                        All desks are assigned to clusters.
+                    </div>
+                ) : (
+                    <div className="pico-unassigned-list">
+                        {unassignedDesks.map((desk) => (
+                            <div key={desk.id} className="pico-unassigned-chip">
+                                {formatDeskLabel(desk)}
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </section>
+
+            {/* create cluster*/}
+            {isModalOpen && (
+                <div className="pico-modal-overlay" onClick={() => setIsModalOpen(false)}>
+                    <div className="pico-modal" onClick={(e) => e.stopPropagation()}>
+                        <div className="pico-modal-header">
+                            <h3>Create Cluster</h3>
+                            <button
+                                type="button"
+                                className="pico-modal-close"
+                                onClick={() => setIsModalOpen(false)}
+                            >
+                                {'\u00D7'}
+                            </button>
+                        </div>
+
+                        {errorMessage && (
+                            <div className="pico-banner pico-banner-error">{errorMessage}</div>
+                        )}
+
+                        <form onSubmit={handleSaveCluster} className="pico-form">
+                            <div className="pico-field">
+                                <label htmlFor="major-select">Department</label>
+                                {adminDepartments.length === 1 ? (
+                                    <input
+                                        id="major-select"
+                                        type="text"
+                                        value={`Department (Major ${adminDepartments[0].major})`}
+                                        disabled
+                                    />
+                                ) : (
+                                    <select
+                                        id="major-select"
+                                        value={selectedMajor}
+                                        onChange={(e) => handleMajorChange(e.target.value)}
+                                        required
+                                    >
+                                        {adminDepartments.map((dept) => (
+                                            <option key={dept.id} value={dept.major}>
+                                                Department (Major {dept.major})
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+                            </div>
+
+                            <div className="pico-field">
+                                <label htmlFor="minor-input">Cluster ID (Minor)</label>
+                                <input
+                                    id="minor-input"
+                                    type="number"
+                                    min="0"
+                                    value={minorInput}
+                                    onChange={(e) => setMinorInput(e.target.value)}
+                                    placeholder="e.g. 1"
+                                    required
+                                />
+                            </div>
+
+                            <div className="pico-field">
+                                <div className="pico-field-label-row">
+                                    <label>
+                                        Unassigned Desks ({selectedDeskIds.length}/{unassignedDesks.length} selected)
+                                    </label>
+                                    {unassignedDesks.length > 0 && (
+                                        <button
+                                            type="button"
+                                            className="pico-link-btn"
+                                            onClick={toggleSelectAllUnassigned}
+                                        >
+                                            {selectedDeskIds.length === unassignedDesks.length
+                                                ? 'Deselect All'
+                                                : 'Select All Unassigned'}
+                                        </button>
+                                    )}
+                                </div>
+
+                                {unassignedDesks.length === 0 ? (
+                                    <p className="pico-muted">No unassigned desks available.</p>
+                                ) : (
+                                    <div className="pico-desk-checklist">
+                                        {unassignedDesks.map((desk) => (
+                                            <label key={desk.id} className="pico-checkbox-row">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedDeskIds.includes(desk.id)}
+                                                    onChange={() => toggleDeskSelection(desk.id)}
+                                                />
+                                                <span>{formatDeskLabel(desk)}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="pico-modal-footer">
+                                <button
+                                    type="button"
+                                    className="pico-btn-secondary"
+                                    onClick={() => setIsModalOpen(false)}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="pico-btn-primary"
+                                    disabled={submitting || unassignedDesks.length === 0}
+                                >
+                                    {submitting ? 'Assigning...' : 'Save Cluster'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}

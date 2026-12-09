@@ -222,3 +222,57 @@ export async function unassignDesk(
         return null;
     }
 }
+
+    // pico cluster endpoints
+
+    export async function createDepartment(major, startTime = '08:00:00', endTime = '17:00:00') {
+        try {
+            const response = await fetch(`${BASE_URL}/departments`, {
+                method: 'POST',
+                headers: getAuthHeaders(),
+                body: JSON.stringify({
+                    major: Number(major),
+                    startTime,
+                    endTime
+                })
+            });
+            const data = await response.json().catch(() => null);
+            if (!response.ok) {
+                return { ok: false, message: data?.message || 'Failed to create department' };
+            }
+            return { ok: true, data };
+        } catch (error) {
+            console.error("Error creating department:", error);
+            return { ok: false, message: 'Network error creating department' };
+        }
+    }
+
+    export async function syncDesks() {
+        try {
+            const response = await fetch(`${BASE_URL}/api/desks/sync`, {
+                method: 'POST',
+                headers: getAuthHeaders()
+            });
+            const data = await response.json().catch(() => null);
+            if (!response.ok) {
+                return { ok: false, message: data?.message || 'Failed to sync desks' };
+            }
+            return { ok: true, createdCount: data?.createdCount ?? 0 };
+        } catch (error) {
+            console.error("Error syncing desks:", error);
+            return { ok: false, message: 'Network error syncing desks' };
+        }
+    }
+
+    export async function liftCluster(major, minor) {
+        try {
+            const response = await fetch(`${BASE_URL}/api/desks/lift/${major}/${minor}`, {
+                method: 'POST',
+                headers: getAuthHeaders()
+            });
+            return response.ok;
+        } catch (error) {
+            console.error("Error lifting cluster:", error);
+            return false;
+        }
+    }
