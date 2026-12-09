@@ -2,38 +2,119 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
-    max-width: 600px;
+    max-width: 640px;
 }
 
 .issue-card {
     border: 1px solid var(--border-gray);
     border-radius: var(--border-radius-main);
     background-color: #fff;
-    padding: 16px;
+    padding: 16px 20px;
     display: flex;
     flex-direction: column;
 }
 
+.issue-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
 .desk-name {
     font-size: 18px;
-    margin: 0 0 10px 0;
+    margin: 0 0 6px 0;
 }
+
+.issue-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.issue-badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+.issue-badge-cluster {
+    background-color: #e8f1ff;
+    color: #1d4ed8;
+}
+
+.issue-badge-dept {
+    background-color: #eef2ff;
+    color: #4338ca;
+}
+
+.issue-badge-muted {
+    background-color: #f3f4f6;
+    color: #6b7280;
+}
+
+.issue-meta {
+    font-size: 13px;
+    color: #555;
+    margin-top: 10px;
+}
+
+.resolve-btn {
+    padding: 7px 14px;
+    border-radius: 6px;
+    border: 1px solid #d1d5db;
+    background-color: #f9fafb;
+    color: #111827;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+    .resolve-btn:hover:not(:disabled) {
+        background-color: #e5e7eb;
+        border-color: #9ca3af;
+    }
+
+    .resolve-btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
 
 .divider {
     border: none;
     border-top: 1px solid var(--border-gray);
-    margin: 0 0 12px 0;
+    margin: 12px 0;
     width: 100%;
+}
+
+.issue-section + .issue-section {
+    margin-top: 10px;
 }
 
 .label {
     font-size: 12px;
     color: #666;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
+}
+
+.issue-title-text {
+    font-size: 15px;
+    font-weight: 600;
+    color: #111827;
 }
 
 .issue-text {
     font-size: 15px;
     font-weight: 500;
     color: var(--danger-text);
+    white-space: pre-wrap;
+}
+
+.issue-empty {
+    font-size: 15px;
+    color: #666;
 }
