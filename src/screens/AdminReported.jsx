@@ -1,5 +1,11 @@
 ﻿import { useState, useEffect } from 'react';
-import { getReports, deleteReport, getDesks, getAllUsers } from '../services/api';
+import {
+    getReports,
+    deleteReport,
+    getDesks,
+    getDepartments,
+    getAllUsers
+} from '../services/api';
 import './AdminReported.css';
 
 function formatReportTime(timestamp) {
@@ -12,31 +18,39 @@ function formatReportTime(timestamp) {
 function AdminReported() {
     const [issues, setIssues] = useState([]);
     const [desksById, setDesksById] = useState({});
+    const [departmentsById, setDepartmentsById] = useState({});
     const [usersById, setUsersById] = useState({});
     const [loading, setLoading] = useState(true);
     const [deletingId, setDeletingId] = useState(null);
 
     useEffect(() => {
         async function loadData() {
-            const [reportsData, desksData, usersData] = await Promise.all([
+            const [reportsData, desksData, departmentsData, usersData] = await Promise.all([
                 getReports(),
                 getDesks(),
+                getDepartments(),
                 getAllUsers()
             ]);
 
             const deskMap = {};
-            (desksData || []).forEach((d) => {
+            (Array.isArray(desksData) ? desksData : []).forEach((d) => {
                 deskMap[d.id] = d;
             });
 
+            const deptMap = {};
+            (Array.isArray(departmentsData) ? departmentsData : []).forEach((dept) => {
+                deptMap[dept.id] = dept;
+            });
+
             const userMap = {};
-            (usersData || []).forEach((u) => {
+            (Array.isArray(usersData) ? usersData : []).forEach((u) => {
                 userMap[u.id] = u;
             });
 
             setDesksById(deskMap);
+            setDepartmentsById(deptMap);
             setUsersById(userMap);
-            setIssues(reportsData || []);
+            setIssues(Array.isArray(reportsData) ? reportsData : []);
             setLoading(false);
         }
 
@@ -64,43 +78,74 @@ function AdminReported() {
 
             {issues.length === 0 ? (
                 <div className="issue-card">
-                    <div className="issue-text">No issues reported right now.</div>
+                    <div className="issue-empty">No issues reported right now.</div>
                 </div>
             ) : (
                 <div className="issues-list">
                     {issues.map((issue) => {
-                        const desk = issue.desk || desksById[issue.deskId];
+                        const desk = {
+                            ...(issue.desk || {}),
+                            ...(desksById[issue.deskId] || {})
+                        };
+                        const hasDesk = Object.keys(desk).length > 0;
+                        const department =
+                            desk.department ||
+                            (desk.departmentId ? departmentsById[desk.departmentId] : null);
                         const employee = issue.employee || usersById[issue.employeeId];
-                        const deskLabel = desk?.minor != null
-                            ? `Desk ${desk.minor}`
+
+                        const deskLabel = desk.externalDeskId?.trim()
+                            ? desk.externalDeskId
                             : `Desk (${issue.deskId?.slice(0, 8) || 'Unknown'})`;
-                        const reporterLabel = employee?.name || employee?.email || null;
+
+                        const hasCluster = hasDesk && desk.minor != null;
+                        const hasDepartment = department?.major != null;
+
+                        const reporterName = employee?.name || employee?.email || null;
+                        const reporterEmail =
+                            employee?.name && (employee?.email || employee?.userMail)
+                                ? employee.email || employee.userMail
+                                : null;
                         const formattedTime = formatReportTime(issue.reportTime);
                         const description = issue.description_Text ?? issue.descriptionText ?? '';
 
                         return (
                             <div key={issue.id} className="issue-card">
-                                <div className="issue-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-                                    <h3 className="desk-name" style={{ margin: 0 }}>{deskLabel}</h3>
+                                <div className="issue-header">
+                                    <div>
+                                        <h3 className="desk-name">{deskLabel}</h3>
+                                        <div className="issue-badges">
+                                            <span className={`issue-badge ${hasCluster ? 'issue-badge-cluster' : 'issue-badge-muted'}`}>
+                                                {hasCluster
+                                                    ? `Cluster #${desk.minor} (Minor ${desk.minor})`
+                                                    : 'No cluster assigned'}
+                                            </span>
+                                            <span className={`issue-badge ${hasDepartment ? 'issue-badge-dept' : 'issue-badge-muted'}`}>
+                                                {hasDepartment
+                                                    ? `Dept Major ${department.major}`
+                                                    : 'No department'}
+                                            </span>
+                                        </div>
+                                    </div>
+
                                     <button
+                                        type="button"
                                         className="resolve-btn"
                                         onClick={() => handleResolve(issue.id)}
                                         disabled={deletingId === issue.id}
-                                        style={{
-                                            padding: '6px 12px',
-                                            borderRadius: '6px',
-                                            border: 'none',
-                                            cursor: deletingId === issue.id ? 'not-allowed' : 'pointer'
-                                        }}
                                     >
                                         {deletingId === issue.id ? 'Removing...' : 'Mark Resolved'}
                                     </button>
                                 </div>
 
-                                {(reporterLabel || formattedTime) && (
-                                    <div style={{ fontSize: '0.85rem', opacity: 0.75, marginTop: '4px' }}>
-                                        {reporterLabel && <span>Reported by {reporterLabel}</span>}
-                                        {reporterLabel && formattedTime && <span> · </span>}
+                                {(reporterName || formattedTime) && (
+                                    <div className="issue-meta">
+                                        {reporterName && (
+                                            <span>
+                                                Reported by <strong>{reporterName}</strong>
+                                                {reporterEmail ? ` (${reporterEmail})` : ''}
+                                            </span>
+                                        )}
+                                        {reporterName && formattedTime && <span>{' \u00B7 '}</span>}
                                         {formattedTime && <span>{formattedTime}</span>}
                                     </div>
                                 )}
@@ -108,16 +153,16 @@ function AdminReported() {
                                 <hr className="divider" />
 
                                 {issue.title && (
-                                    <>
+                                    <div className="issue-section">
                                         <div className="label">Title</div>
-                                        <div className="issue-text" style={{ fontWeight: 600, marginBottom: '8px' }}>
-                                            {issue.title}
-                                        </div>
-                                    </>
+                                        <div className="issue-title-text">{issue.title}</div>
+                                    </div>
                                 )}
 
-                                <div className="label">Reported issue</div>
-                                <div className="issue-text">{description || 'No description provided.'}</div>
+                                <div className="issue-section">
+                                    <div className="label">Reported issue</div>
+                                    <div className="issue-text">{description || 'No description provided.'}</div>
+                                </div>
                             </div>
                         );
                     })}
