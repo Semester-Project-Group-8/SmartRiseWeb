@@ -110,6 +110,16 @@
     font-weight: bold;
 }
 
+.lift-button:disabled {
+    cursor: wait;
+    opacity: 0.7;
+}
+
+.lift-result {
+    margin: 8px 0 0;
+    font-size: 14px;
+}
+
 .logout-button {
     height: 50px;
     border: 1px solid var(--danger-border);

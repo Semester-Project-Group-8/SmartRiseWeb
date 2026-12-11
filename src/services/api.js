@@ -276,3 +276,17 @@ export async function unassignDesk(
             return false;
         }
     }
+
+    export async function liftAllDesks() {
+        try {
+            const response = await fetch(`${BASE_URL}/api/desks/height`, {
+                method: 'POST',
+                headers: getAuthHeaders(),
+                body: JSON.stringify({ position_mm: 1320 })
+            });
+            return response.ok;
+        } catch (error) {
+            console.error('Error lifting all desks:', error);
+            return false;
+        }
+    }
