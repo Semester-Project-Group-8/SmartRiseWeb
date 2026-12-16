@@ -8,6 +8,7 @@ import {
     getReports
 } from '../services/api';
 import { getAdminDepartments, getDeskDepartmentId } from '../services/adminDepRights';
+import { getDesks, getPendingUsers, liftAllDesks } from '../services/api';
 
 function AdminScreen() {
     const navigate = useNavigate();
@@ -16,6 +17,8 @@ function AdminScreen() {
     const [reportedIssuesCount, setReportedIssuesCount] = useState(0);
     const [pendingUsersCount, setPendingUsersCount] = useState(0);
     const [ownedDepartments, setOwnedDepartments] = useState([]);
+    const [isLifting, setIsLifting] = useState(false);
+    const [liftMessage, setLiftMessage] = useState('');
 
     useEffect(() => {
         async function loadDashboard() {
@@ -58,6 +61,18 @@ function AdminScreen() {
 
         loadDashboard();
     }, []);
+
+    async function handleLiftAllDesks() {
+        setIsLifting(true);
+        setLiftMessage('');
+
+        try {
+            const succeeded = await liftAllDesks();
+            setLiftMessage(succeeded ? 'All desks lifted successfully.' : 'Failed to lift all desks.');
+        } finally {
+            setIsLifting(false);
+        }
+    }
 
     return (
         <div className="admin-container">
@@ -111,9 +126,16 @@ function AdminScreen() {
                 </button>
             </div>
 
-            <button className="lift-button">
-                <span className="lift-text">Lift All Desks</span>
+            <button
+                className="lift-button"
+                onClick={handleLiftAllDesks}
+                disabled={isLifting}
+            >
+                <span className="lift-text">
+                    {isLifting ? 'Lifting Desks...' : 'Lift All Desks'}
+                </span>
             </button>
+            {liftMessage && <p className="lift-result" role="status">{liftMessage}</p>}
         </div>
     );
 }
