@@ -1,23 +1,63 @@
 ﻿import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { getPendingUsers, getDesks, getDepartments, approveUser, rejectUser } from '../services/api';
+import {
+    getPendingUsers,
+    getDesks,
+    getDepartments,
+    getAllUsers,
+    approveUser,
+    rejectUser
+} from '../services/api';
+import { getAdminDepartments, getDeskDepartmentId } from '../services/adminDepRights';
 import './AdminNewUsers.css';
 
 const roles = ['Employee', 'Cleaner', 'Admin'];
 
 function AdminNewUsers() {
-    const navigate = useNavigate();
     const [pendingUsers, setPendingUsers] = useState([]);
+    const [availableDesks, setAvailableDesks] = useState([]);
+    const [ownedDepartments, setOwnedDepartments] = useState([]);
+    const [allDepartments, setAllDepartments] = useState([]);
+    const [departmentsById, setDepartmentsById] = useState({});
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
-        async function loadPendingUsers() {
+        async function loadData() {
             setIsLoading(true);
-            const users = await getPendingUsers();
-            setPendingUsers(users);
+
+            const [pending, desks, departments, users] = await Promise.all([
+                getPendingUsers(),
+                getDesks(),
+                getDepartments(),
+                getAllUsers()
+            ]);
+
+            const safePending = Array.isArray(pending) ? pending : [];
+            const safeDesks = Array.isArray(desks) ? desks : [];
+            const safeDepts = Array.isArray(departments) ? departments : [];
+            const safeUsers = Array.isArray(users) ? users : [];
+
+            const adminDepts = getAdminDepartments(safeDepts, safeUsers);
+            const ownedDeptIds = new Set(adminDepts.map((d) => d.id));
+
+            const deptMap = {};
+            safeDepts.forEach((d) => {
+                deptMap[d.id] = d;
+            });
+
+            const scopedAvailableDesks = safeDesks.filter((desk) => {
+                const deptId = getDeskDepartmentId(desk);
+                return desk.employeeId === null && deptId && ownedDeptIds.has(deptId);
+            });
+
+            setPendingUsers(safePending);
+            setAvailableDesks(scopedAvailableDesks);
+            setOwnedDepartments(adminDepts);
+            setAllDepartments(safeDepts);
+            setDepartmentsById(deptMap);
             setIsLoading(false);
         }
-        loadPendingUsers();
+
+        loadData();
     }, []);
 
     if (isLoading) {
@@ -32,87 +72,90 @@ function AdminNewUsers() {
         <div className="admin-container">
             <h2 className="page-title">You have {pendingUsers.length} new requests</h2>
 
-            {/* loop through each pending user and generate a card */}
+            {ownedDepartments.length === 0 && (
+                <div style={{ color: '#b91c1c', marginBottom: '16px' }}>
+                    No department is linked to your admin account. You cannot assign employees or cleaners to a department yet.
+                </div>
+            )}
+
             {pendingUsers.map((user) => (
-                <RequestCard key={user.id} user={user} />
+                <RequestCard
+                    key={user.id}
+                    user={user}
+                    availableDesks={availableDesks}
+                    ownedDepartments={ownedDepartments}
+                    allDepartments={allDepartments}
+                    departmentsById={departmentsById}
+                />
             ))}
         </div>
     );
 }
 
-// pass the specific user data into each card
-function RequestCard({ user }) {
+function RequestCard({
+    user,
+    availableDesks,
+    ownedDepartments,
+    allDepartments,
+    departmentsById
+}) {
     const [role, setRole] = useState('');
-    const [availableDesks, setAvailableDesks] = useState([]);
     const [selectedDesk, setSelectedDesk] = useState(null);
     const [selectedDepartments, setSelectedDepartments] = useState([]);
-    const [availableDepartments, setAvailableDepartments] = useState([]);
-    useEffect(() => {
-        async function loadData() {
 
-            const allDesks = await getDesks();
-            const unassigned = allDesks.filter(
-                desk => desk.employeeId === null
-            );
-            setAvailableDesks(unassigned);
-
-            const allDepartments = await getDepartments();
-
-            setAvailableDepartments(allDepartments)
-        }
-
-        loadData();
-    }, []);
+    function handleRoleSelect(nextRole) {
+        setRole(nextRole);
+        setSelectedDesk(null);
+        setSelectedDepartments([]);
+    }
 
     function toggleDepartment(departmentId) {
-        setSelectedDepartments(current => {
-
-            if (current.includes(departmentId)) {
-                return current.filter(id => id !== departmentId);
-            }
-
-            return [...current, departmentId];
-        });
+        setSelectedDepartments((current) =>
+            current.includes(departmentId)
+                ? current.filter((id) => id !== departmentId)
+                : [...current, departmentId]
+        );
     }
+
     async function handleReject() {
         const result = await rejectUser(user.id);
-
         if (result) {
             window.location.reload();
         }
     }
+
     async function handleAccept() {
         let approvalData;
+
         if (role === 'employee') {
+            if (!selectedDesk) {
+                alert('Select a desk');
+                return;
+            }
             approvalData = {
                 role: 'default',
                 deskId: selectedDesk
             };
-        }
-        else if (role === 'cleaner') {
+        } else if (role === 'cleaner') {
             if (selectedDepartments.length === 0) {
-                alert("Select at least one department");
+                alert('Select at least one department');
                 return;
             }
-
             approvalData = {
                 role: 'cleaner',
                 departmentIds: selectedDepartments
             };
-        }
-        else if (role === 'admin') {
+        } else if (role === 'admin') {
             if (selectedDepartments.length === 0) {
-                alert("Select at least one department");
+                alert('Select at least one department');
                 return;
             }
-
             approvalData = {
                 role: 'admin',
                 departmentIds: selectedDepartments
             };
-        }
-        else {
-            alert("Select a role");
+        } else {
+            alert('Select a role');
             return;
         }
 
@@ -121,12 +164,12 @@ function RequestCard({ user }) {
             window.location.reload();
         }
     }
+
     const displayedDepartments =
         role === 'admin'
-            ? availableDepartments.filter(
-                department => department.adminId == null
-            )
-            : availableDepartments;
+            ? allDepartments.filter((department) => department.adminId == null)
+            : ownedDepartments;
+
     return (
         <div className="request-card">
             <div className="user-info-row">
@@ -142,7 +185,7 @@ function RequestCard({ user }) {
                     <button
                         key={r}
                         className={`role-button ${role === r.toLowerCase() ? 'selected' : ''}`}
-                        onClick={() => setRole(r.toLowerCase())}
+                        onClick={() => handleRoleSelect(r.toLowerCase())}
                     >
                         {r}
                     </button>
@@ -154,24 +197,33 @@ function RequestCard({ user }) {
                     <div className="section-label">Assign Desk and Beacon</div>
                     <div className="desks-list">
                         {availableDesks.length > 0 ? (
-                            availableDesks.map((desk) => (
-                                <button
-                                    key={desk.id}
-                                    className={`desk-select-button ${selectedDesk === desk.id ? 'selected' : ''
-                                        }`}
-                                    onClick={() => setSelectedDesk(desk.id)}
-                                >
-                                    <div className="desk-title">
-                                        Desk - {desk.id}
-                                    </div>
+                            availableDesks.map((desk) => {
+                                const deptId = getDeskDepartmentId(desk);
+                                const deptMajor =
+                                    departmentsById[deptId]?.major ??
+                                    desk.department?.major ??
+                                    'Unassigned';
 
-                                    <div className="desk-details">
-                                        Department: {desk.department?.major} • Cluster: {desk.minor}
-                                    </div>
-                                </button>
-                            ))
+                                return (
+                                    <button
+                                        key={desk.id}
+                                        className={`desk-select-button ${selectedDesk === desk.id ? 'selected' : ''
+                                            }`}
+                                        onClick={() => setSelectedDesk(desk.id)}
+                                    >
+                                        <div className="desk-title">
+                                            {desk.externalDeskId || `Desk - ${desk.id}`}
+                                        </div>
+                                        <div className="desk-details">
+                                            Department: {deptMajor} {'\u2022'} Cluster: {desk.minor ?? 'Unassigned'}
+                                        </div>
+                                    </button>
+                                );
+                            })
                         ) : (
-                            <div style={{ color: '#666', fontSize: '14px' }}>No available desks.</div>
+                            <div style={{ color: '#666', fontSize: '14px' }}>
+                                No available desks in your department(s).
+                            </div>
                         )}
                     </div>
                 </div>
@@ -179,43 +231,49 @@ function RequestCard({ user }) {
 
             {(role === 'cleaner' || role === 'admin') && (
                 <div className="desks-section">
-                    <div className="section-label">
-                        Assign Departments
-                    </div>
-
+                    <div className="section-label">Assign Departments</div>
                     <div className="desks-list">
-
-                        {displayedDepartments.map((department) => (
-                            <button
-                                key={department.id}
-                                className={`desk-select-button ${selectedDepartments.includes(department.id)
-                                    ? 'selected'
-                                    : ''
-                                    }`}
-                                onClick={() => toggleDepartment(department.id)}
-                            >
-                                <div className="desk-title">
-                                    Department {department.major}
-                                </div>
-
-                                <div className="desk-details">
-                                    Start: {department.startTime}
-                                    {' • '}
-                                    End: {department.endTime}
-                                </div>
-                            </button>
-                        ))}
+                        {displayedDepartments.length > 0 ? (
+                            displayedDepartments.map((department) => (
+                                <button
+                                    key={department.id}
+                                    className={`desk-select-button ${selectedDepartments.includes(department.id)
+                                            ? 'selected'
+                                            : ''
+                                        }`}
+                                    onClick={() => toggleDepartment(department.id)}
+                                >
+                                    <div className="desk-title">
+                                        Department {department.major}
+                                    </div>
+                                    <div className="desk-details">
+                                        Start: {department.startTime}
+                                        {' \u2022 '}
+                                        End: {department.endTime}
+                                    </div>
+                                </button>
+                            ))
+                        ) : (
+                            <div style={{ color: '#666', fontSize: '14px' }}>
+                                {role === 'admin'
+                                    ? 'No unassigned departments available.'
+                                    : 'No departments linked to your admin account.'}
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
 
             <div className="action-row">
-                <button className="accept-button" onClick={handleAccept}>Accept</button>
-                <button className="reject-button" onClick={handleReject}>Reject</button>
+                <button className="accept-button" onClick={handleAccept}>
+                    Accept
+                </button>
+                <button className="reject-button" onClick={handleReject}>
+                    Reject
+                </button>
             </div>
         </div>
     );
 }
-
 
 export default AdminNewUsers;

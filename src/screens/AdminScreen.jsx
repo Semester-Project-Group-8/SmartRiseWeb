@@ -1,24 +1,62 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+    getDesks,
+    getPendingUsers,
+    getDepartments,
+    getAllUsers,
+    getReports
+} from '../services/api';
+import { getAdminDepartments, getDeskDepartmentId } from '../services/adminDepRights';
 import { getDesks, getPendingUsers, liftAllDesks } from '../services/api';
 
 function AdminScreen() {
     const navigate = useNavigate();
 
-    // create state variables to hold our dynamic numbers
     const [totalDesks, setTotalDesks] = useState(0);
+    const [reportedIssuesCount, setReportedIssuesCount] = useState(0);
     const [pendingUsersCount, setPendingUsersCount] = useState(0);
+    const [ownedDepartments, setOwnedDepartments] = useState([]);
     const [isLifting, setIsLifting] = useState(false);
     const [liftMessage, setLiftMessage] = useState('');
 
-    // fetch the data when the dashboard loads
     useEffect(() => {
         async function loadDashboard() {
-            const desks = await getDesks();
-            const pending = await getPendingUsers();
+            const [desks, pending, departments, users, reports] = await Promise.all([
+                getDesks(),
+                getPendingUsers(),
+                getDepartments(),
+                getAllUsers(),
+                getReports()
+            ]);
 
-            setTotalDesks(desks.length);
-            setPendingUsersCount(pending.length);
+            const safeDesks = Array.isArray(desks) ? desks : [];
+            const safePending = Array.isArray(pending) ? pending : [];
+            const safeReports = Array.isArray(reports) ? reports : [];
+
+            const adminDepts = getAdminDepartments(departments, users);
+            const ownedDeptIds = new Set(adminDepts.map((d) => d.id));
+
+            const desksById = {};
+            safeDesks.forEach((d) => {
+                desksById[d.id] = d;
+            });
+
+            const scopedDesks = safeDesks.filter((d) => {
+                const deptId = getDeskDepartmentId(d);
+                return deptId && ownedDeptIds.has(deptId);
+            });
+
+            const scopedReports = safeReports.filter((issue) => {
+                const desk = issue.desk || desksById[issue.deskId];
+                const deptId = getDeskDepartmentId(desk);
+                return deptId && ownedDeptIds.has(deptId);
+            });
+
+            setOwnedDepartments(adminDepts);
+            setTotalDesks(scopedDesks.length);
+            setReportedIssuesCount(scopedReports.length);
+            setPendingUsersCount(safePending.length);
         }
 
         loadDashboard();
@@ -39,17 +77,28 @@ function AdminScreen() {
     return (
         <div className="admin-container">
             <div className="header">
-                <h1 className="welcome-text">Admin Dashboard</h1>
+                <div>
+                    <h1 className="welcome-text">Admin Dashboard</h1>
+                    {ownedDepartments.length > 0 && (
+                        <div style={{ fontSize: '14px', color: '#666', marginTop: '4px' }}>
+                            Managing{' '}
+                            {ownedDepartments.map((d) => `Department ${d.major}`).join(', ')}
+                        </div>
+                    )}
+                </div>
                 <button className="profile-button" onClick={() => navigate('/profile')}>
                     <span className="profile-letter">A</span>
                 </button>
             </div>
 
-            {/* wrap the banner in a condition so it ONLY shows up if there are actual users waiting! */}
             {pendingUsersCount > 0 && (
                 <div className="waiting-banner">
-                    <span className="waiting-text">{pendingUsersCount} users waiting for approval</span>
-                    <button className="review-btn" onClick={() => navigate('/users')}>Review</button>
+                    <span className="waiting-text">
+                        {pendingUsersCount} users waiting for approval
+                    </span>
+                    <button className="review-btn" onClick={() => navigate('/users')}>
+                        Review
+                    </button>
                 </div>
             )}
 
@@ -58,9 +107,13 @@ function AdminScreen() {
                     <div>Total Desks</div>
                     <div className="summary-number">{totalDesks}</div>
                 </div>
-                <div className="summary-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/reports')}>
+                <div
+                    className="summary-card"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => navigate('/reports')}
+                >
                     <div>Reported Issues</div>
-                    <div className="summary-number">2</div>
+                    <div className="summary-number">{reportedIssuesCount}</div>
                 </div>
             </div>
 

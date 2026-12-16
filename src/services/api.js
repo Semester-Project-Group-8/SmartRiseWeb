@@ -86,21 +86,21 @@ export async function approveUser(id, approvalData)
 
 export async function getDepartments() {
     try {
-        const response = await fetch(
-            `${BASE_URL}/departments`
-        );
+        const response = await fetch(`${BASE_URL}/departments`, {
+            headers: getAuthHeaders()
+        });
 
         if (!response.ok) {
             throw new Error('Failed to fetch departments');
         }
 
         return await response.json();
-    }
-    catch (error) {
+    } catch (error) {
         console.error('Error fetching departments:', error);
         return [];
     }
 }
+
 
 export async function rejectUser(id) {
     try {

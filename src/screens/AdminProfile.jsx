@@ -1,6 +1,7 @@
 ﻿import { useState, useEffect, useContext } from 'react';
 import { AuthContext } from '../services/AuthContext';
-import { getAllUsers } from '../services/api';
+import { getAllUsers, getDepartments } from '../services/api';
+import { getAdminDepartments } from '../services/adminDepRights';
 import './AdminProfile.css';
 
 function getEmailFromToken(token) {
@@ -18,21 +19,29 @@ function getEmailFromToken(token) {
 function AdminProfile() {
     const { token } = useContext(AuthContext);
     const [adminUser, setAdminUser] = useState(null);
+    const [ownedDepartments, setOwnedDepartments] = useState([]);
 
     useEffect(() => {
         async function loadProfile() {
             const loggedInEmail = getEmailFromToken(token);
 
             // check if the logged-in email exists in /users (employees)
-            const allUsers = await getAllUsers();
+            const [allUsers, departments] = await Promise.all([
+                getAllUsers(),
+                getDepartments()
+            ]);
+
             const matchedUser = loggedInEmail
                 ? allUsers.find(u => u.email?.toLowerCase() === loggedInEmail.toLowerCase())
                 : null;
 
+            const adminDepts = getAdminDepartments(departments, allUsers);
+            setOwnedDepartments(adminDepts);
+
             // fall back to token info for Admin accounts (which live in Admins table)
             setAdminUser(
                 matchedUser || {
-                    name: 'Admin',
+                    name: adminDepts[0]?.admin?.name || 'Admin',
                     email: loggedInEmail || 'Not set',
                     role: 'admin',
                     desk: null
@@ -46,6 +55,11 @@ function AdminProfile() {
     if (!adminUser) {
         return <div className="admin-container">Loading profile...</div>;
     }
+
+    const departmentText =
+        ownedDepartments.length > 0
+            ? ownedDepartments.map(d => `Department ${d.major}`).join(', ')
+            : 'None assigned';
 
     return (
         <div className="admin-container">
@@ -69,6 +83,10 @@ function AdminProfile() {
                     <div className="account-row">
                         <span className="row-label">Email</span>
                         <span className="row-value">{adminUser.email || 'Not set'}</span>
+                    </div>
+                    <div className="account-row">
+                        <span className="row-label">Departments</span>
+                        <span className="row-value">{departmentText}</span>
                     </div>
                     <div className="account-row">
                         <span className="row-label">Height</span>
