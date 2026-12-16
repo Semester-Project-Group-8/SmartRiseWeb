@@ -6,6 +6,7 @@ import {
     getDepartments,
     getAllUsers
 } from '../services/api';
+import { getAdminDepartments, getDeskDepartmentId } from '../services/adminDepRights';
 import './AdminReported.css';
 
 function formatReportTime(timestamp) {
@@ -32,25 +33,42 @@ function AdminReported() {
                 getAllUsers()
             ]);
 
+            const safeReports = Array.isArray(reportsData) ? reportsData : [];
+            const safeDesks = Array.isArray(desksData) ? desksData : [];
+            const safeDepts = Array.isArray(departmentsData) ? departmentsData : [];
+            const safeUsers = Array.isArray(usersData) ? usersData : [];
+
             const deskMap = {};
-            (Array.isArray(desksData) ? desksData : []).forEach((d) => {
+            safeDesks.forEach((d) => {
                 deskMap[d.id] = d;
             });
 
             const deptMap = {};
-            (Array.isArray(departmentsData) ? departmentsData : []).forEach((dept) => {
+            safeDepts.forEach((dept) => {
                 deptMap[dept.id] = dept;
             });
 
             const userMap = {};
-            (Array.isArray(usersData) ? usersData : []).forEach((u) => {
+            safeUsers.forEach((u) => {
                 userMap[u.id] = u;
+            });
+
+            const adminDepts = getAdminDepartments(safeDepts, safeUsers);
+            const ownedDeptIds = new Set(adminDepts.map((d) => d.id));
+
+            const scopedReports = safeReports.filter((issue) => {
+                const desk = {
+                    ...(issue.desk || {}),
+                    ...(deskMap[issue.deskId] || {})
+                };
+                const deptId = getDeskDepartmentId(desk);
+                return Boolean(deptId && ownedDeptIds.has(deptId));
             });
 
             setDesksById(deskMap);
             setDepartmentsById(deptMap);
             setUsersById(userMap);
-            setIssues(Array.isArray(reportsData) ? reportsData : []);
+            setIssues(scopedReports);
             setLoading(false);
         }
 
