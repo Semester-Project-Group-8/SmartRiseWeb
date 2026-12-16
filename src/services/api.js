@@ -186,7 +186,11 @@ export async function deleteReport(reportId) {
     } catch (error) {
         console.error("Error deleting report:", error);
         return false;
+    }
+}
+
 export async function assignDesk(deskId, userId) {
+
     try {
         const response = await fetch(
             `${BASE_URL}/api/desks/${deskId}/assignment`,
