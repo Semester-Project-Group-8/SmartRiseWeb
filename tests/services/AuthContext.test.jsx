@@ -3,50 +3,42 @@ import { useContext } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { AuthContext, AuthProvider } from '../../src/services/AuthContext';
 
-function AuthProbe() {
+function TestComponent() {
     const { token, login, logout } = useContext(AuthContext);
     return (
-        <>
-            <span data-testid="token">{token ?? 'none'}</span>
-            <button onClick={() => login('new-token')}>login</button>
-            <button onClick={logout}>logout</button>
-        </>
-    );
-}
-
-function renderWithProvider() {
-    return render(
-        <AuthProvider>
-            <AuthProbe />
-        </AuthProvider>
+        <div>
+            <p>Token: {token || 'none'}</p>
+            <button onClick={() => login('new-token')}>Login</button>
+            <button onClick={logout}>Logout</button>
+        </div>
     );
 }
 
 describe('AuthProvider', () => {
-    it('stores the token in context and localStorage after login', () => {
-        renderWithProvider();
+    it('saves the token after login', () => {
+        render(<AuthProvider><TestComponent /></AuthProvider>);
 
-        fireEvent.click(screen.getByText('login'));
+        fireEvent.click(screen.getByText('Login'));
 
-        expect(screen.getByTestId('token')).toHaveTextContent('new-token');
+        expect(screen.getByText('Token: new-token')).toBeInTheDocument();
         expect(localStorage.getItem('token')).toBe('new-token');
     });
 
-    it('removes the token from context and localStorage after logout', () => {
+    it('removes the token after logout', () => {
         localStorage.setItem('token', 'old-token');
-        renderWithProvider();
+        render(<AuthProvider><TestComponent /></AuthProvider>);
 
-        fireEvent.click(screen.getByText('logout'));
+        fireEvent.click(screen.getByText('Logout'));
 
-        expect(screen.getByTestId('token')).toHaveTextContent('none');
+        expect(screen.getByText('Token: none')).toBeInTheDocument();
         expect(localStorage.getItem('token')).toBeNull();
     });
 
-    it('restores the token saved in a previous session on first render', () => {
+    it('uses the token that was saved before', () => {
         localStorage.setItem('token', 'saved-token');
 
-        renderWithProvider();
+        render(<AuthProvider><TestComponent /></AuthProvider>);
 
-        expect(screen.getByTestId('token')).toHaveTextContent('saved-token');
+        expect(screen.getByText('Token: saved-token')).toBeInTheDocument();
     });
 });
