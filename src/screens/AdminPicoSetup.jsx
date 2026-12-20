@@ -46,7 +46,8 @@ export default function AdminPicoSetup() {
     const [minorInput, setMinorInput] = useState('');
     const [selectedDeskIds, setSelectedDeskIds] = useState([]);
     const [submitting, setSubmitting] = useState(false);
-
+    const [picoIps, setPicoIps] = useState({});
+    const [configuringPico, setConfiguringPico] = useState(null);
     const loadData = async () => {
         setLoading(true);
         const [desksData, deptsData, usersData] = await Promise.all([
@@ -71,10 +72,12 @@ export default function AdminPicoSetup() {
             : null;
 
         const ownedDepts = safeDepts.filter((d) => {
-            if (currentAdmin && d.adminId === currentAdmin.id) return true;
-            if (d.adminId && tokenIds.includes(String(d.adminId).toLowerCase())) return true;
-            if (d.admin?.email && tokenIds.includes(d.admin.email.toLowerCase())) return true;
-            return false;
+            if (!currentAdmin) return false;
+
+            return (
+                String(d.admin?.employeeId).toLowerCase() ===
+                String(currentAdmin.id).toLowerCase()
+            );
         });
 
         if (ownedDepts.length === 0) {
@@ -88,6 +91,48 @@ export default function AdminPicoSetup() {
         setDesks(safeDesks);
         setAdminDepartments(ownedDepts);
         setLoading(false);
+    };
+
+    const configurePico = async (cluster) => {
+        setErrorMessage('');
+        setStatusMessage('');
+
+        const picoIp = (picoIps[cluster.key] || '').trim();
+
+        if (!picoIp) {
+            setErrorMessage(`Enter the Pico W IP address for Cluster #${cluster.minor}.`);
+            return;
+        }
+
+        setConfiguringPico(cluster.key);
+
+        try {
+            const response = await fetch(
+                `http://${picoIp}:80/config`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'text/plain'
+                    },
+                    body: `${cluster.major},${cluster.minor}`
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error('Pico configuration failed');
+            }
+
+            setStatusMessage(
+                `Configuration sent: SmartRise_${cluster.major}_${cluster.minor}`
+            );
+        } catch (error) {
+            console.error(error);
+            setErrorMessage(
+                `Could not connect to Pico W for Cluster #${cluster.minor}. Check its IP address and Setup Mode.`
+            );
+        } finally {
+            setConfiguringPico(null);
+        }
     };
 
     useEffect(() => {
@@ -308,7 +353,52 @@ export default function AdminPicoSetup() {
                                         {cluster.desks.length} desk{cluster.desks.length === 1 ? '' : 's'}
                                     </span>
                                 </div>
+                                <div className="pico-cluster-config">
+                                    <div className="pico-field">
+                                        <label htmlFor={`pico-ip-${cluster.key}`}>
+                                            Pico W IP Address
+                                        </label>
 
+                                        <input
+                                            id={`pico-ip-${cluster.key}`}
+                                            type="text"
+                                            placeholder="e.g. 10.52.78.225"
+                                            value={picoIps[cluster.key] || ''}
+                                            onChange={(e) =>
+                                                setPicoIps((prev) => ({
+                                                    ...prev,
+                                                    [cluster.key]: e.target.value
+                                                }))
+                                            }
+                                        />
+
+                                        <p className="pico-muted">
+                                            Enter the IP shown on the Pico W OLED.
+                                        </p>
+                                    </div>
+
+                                    <div className="pico-cluster-card-actions">
+                                        <button
+                                            type="button"
+                                            className="pico-btn-secondary"
+                                            onClick={() => openCreateModal(cluster.major, cluster.minor)}
+                                            disabled={unassignedDesks.length === 0}
+                                        >
+                                            + Add Desks
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            className="pico-btn-primary"
+                                            onClick={() => configurePico(cluster)}
+                                            disabled={configuringPico !== null}
+                                        >
+                                            {configuringPico === cluster.key
+                                                ? 'Configuring...'
+                                                : 'Configure Pico'}
+                                        </button>
+                                    </div>
+                                </div>
                                 <ul className="pico-desk-list">
                                     {cluster.desks.map((desk) => (
                                         <li key={desk.id} className="pico-desk-item">
@@ -323,17 +413,6 @@ export default function AdminPicoSetup() {
                                         </li>
                                     ))}
                                 </ul>
-
-                                <div className="pico-cluster-card-actions">
-                                    <button
-                                        type="button"
-                                        className="pico-btn-secondary"
-                                        onClick={() => openCreateModal(cluster.major, cluster.minor)}
-                                        disabled={unassignedDesks.length === 0}
-                                    >
-                                        + Add Desks
-                                    </button>
-                                </div>
                             </div>
                         ))}
                     </div>
