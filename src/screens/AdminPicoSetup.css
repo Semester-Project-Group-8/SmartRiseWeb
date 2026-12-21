@@ -88,6 +88,66 @@
     border: 1px solid #fecaca;
 }
 
+.pico-department-section {
+    margin-bottom: 36px;
+    background-color: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 20px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+}
+
+.pico-department-header-row {
+    margin-bottom: 16px;
+    border-bottom: 1px solid #f3f4f6;
+    padding-bottom: 12px;
+}
+
+.pico-department-title-group {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+    .pico-department-title-group h3 {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 600;
+        color: #111827;
+    }
+
+.pico-muted-major {
+    font-size: 0.9rem;
+    color: #6b7280;
+    font-weight: normal;
+}
+
+.pico-dept-meta-group {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.pico-height-badge-wrapper,
+.pico-time-badge-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pico-time-badge {
+    background-color: #f3f4f6;
+    color: #374151;
+    font-size: 0.85rem;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid #e5e7eb;
+}
+
 .pico-section {
     margin-bottom: 32px;
 }
@@ -104,6 +164,7 @@
     padding: 24px;
     color: #6b7280;
     font-size: 0.95rem;
+    text-align: center;
 }
 
 .pico-cluster-grid {
@@ -113,7 +174,7 @@
 }
 
 .pico-cluster-card {
-    background-color: #ffffff;
+    background-color: #fcfcfd;
     border: 1px solid #e5e7eb;
     border-radius: 8px;
     padding: 18px;

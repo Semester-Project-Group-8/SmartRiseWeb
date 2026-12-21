@@ -40,7 +40,7 @@ function App() {
                                 to="/pico"
                                 className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}
                             >
-                                Pico Setup
+                                Manage Departments
                             </NavLink>
 
                             <NavLink

@@ -3,7 +3,9 @@ import {
     getDesks,
     getDepartments,
     getAllUsers,
-    updateDeskMinorMajor
+    updateDeskMinorMajor,
+    UpdateDepartmentEndTime,
+    UpdateDepartmentHeight
 } from '../services/api';
 import './AdminPicoSetup.css';
 
@@ -48,6 +50,20 @@ export default function AdminPicoSetup() {
     const [submitting, setSubmitting] = useState(false);
     const [picoIps, setPicoIps] = useState({});
     const [configuringPico, setConfiguringPico] = useState(null);
+
+    // Department time modal state
+    const [isTimeModalOpen, setIsTimeModalOpen] = useState(false);
+    const [selectedDeptForTime, setSelectedDeptForTime] = useState(null);
+    const [newEndTime, setNewEndTime] = useState('');
+    const [submittingTime, setSubmittingTime] = useState(false);
+
+    // Department desk height modal state & dynamic map
+    const [isHeightModalOpen, setIsHeightModalOpen] = useState(false);
+    const [selectedDeptForHeight, setSelectedDeptForHeight] = useState(null);
+    const [newHeight, setNewHeight] = useState('');
+    const [submittingHeight, setSubmittingHeight] = useState(false);
+    const [departmentHeights, setDepartmentHeights] = useState({});
+
     const loadData = async () => {
         setLoading(true);
         const [desksData, deptsData, usersData] = await Promise.all([
@@ -60,7 +76,7 @@ export default function AdminPicoSetup() {
         const safeDepts = Array.isArray(deptsData) ? deptsData : [];
         const safeUsers = Array.isArray(usersData) ? usersData : [];
 
-        const { ids: tokenIds, payload } = getIdentifierFromToken();
+        const { ids: tokenIds } = getIdentifierFromToken();
 
         const currentAdmin = tokenIds.length > 0
             ? safeUsers.find((u) => {
@@ -73,20 +89,32 @@ export default function AdminPicoSetup() {
 
         const ownedDepts = safeDepts.filter((d) => {
             if (!currentAdmin) return false;
-
             return (
                 String(d.admin?.employeeId).toLowerCase() ===
+                String(currentAdmin.id).toLowerCase() ||
+                String(d.adminId).toLowerCase() ===
                 String(currentAdmin.id).toLowerCase()
             );
-        });
+        }).sort((a, b) => a.major - b.major);
 
-        if (ownedDepts.length === 0) {
-            console.warn('Could not match admin departments:', {
-                tokenPayload: payload,
-                departments: safeDepts,
-                users: safeUsers
-            });
-        }
+        // Compute dynamic department heights from backend props, localStorage, or average desk heights
+        const heightsMap = {};
+        ownedDepts.forEach((dept) => {
+            const stored = dept.height ?? dept.deskHeight ?? localStorage.getItem(`dept_height_${dept.id}`);
+            if (stored != null) {
+                heightsMap[dept.id] = stored;
+            } else {
+                const deptDesks = safeDesks.filter(d => d.departmentId === dept.id || (d.department?.id === dept.id));
+                const validHeights = deptDesks.map(d => d.height ?? d.currentHeight).filter(Boolean);
+                if (validHeights.length > 0) {
+                    const avg = Math.round(validHeights.reduce((a, b) => a + b, 0) / validHeights.length);
+                    heightsMap[dept.id] = avg;
+                } else {
+                    heightsMap[dept.id] = '120';
+                }
+            }
+        });
+        setDepartmentHeights(heightsMap);
 
         setDesks(safeDesks);
         setAdminDepartments(ownedDepts);
@@ -152,7 +180,7 @@ export default function AdminPicoSetup() {
         return desks.filter((d) => d.minor == null || d.departmentId == null);
     }, [desks]);
 
-    // only show clusters that belong to one of this admin's departments 
+    // all clusters grouped by major-minor
     const clusters = useMemo(() => {
         const grouped = {};
         desks.forEach((desk) => {
@@ -166,6 +194,7 @@ export default function AdminPicoSetup() {
                     key,
                     major: dept.major,
                     minor: desk.minor,
+                    department: dept,
                     desks: []
                 };
             }
@@ -213,6 +242,68 @@ export default function AdminPicoSetup() {
         );
         setSelectedDeskIds([]);
         setIsModalOpen(true);
+    };
+
+    const openChangeTimeModal = (dept) => {
+        setErrorMessage('');
+        setStatusMessage('');
+        setSelectedDeptForTime(dept);
+        setNewEndTime(dept.endTime || '17:00:00');
+        setIsTimeModalOpen(true);
+    };
+
+    const openChangeHeightModal = (dept) => {
+        setErrorMessage('');
+        setStatusMessage('');
+        setSelectedDeptForHeight(dept);
+        setNewHeight(departmentHeights[dept.id] ?? dept.height ?? dept.deskHeight ?? '120');
+        setIsHeightModalOpen(true);
+    };
+
+    const handleSaveTime = async (e) => {
+        e.preventDefault();
+        if (!selectedDeptForTime) return;
+        setSubmittingTime(true);
+        setErrorMessage('');
+        setStatusMessage('');
+
+        const res = await UpdateDepartmentEndTime(selectedDeptForTime.id, newEndTime);
+        setSubmittingTime(false);
+
+        if (!isSuccessResponse(res)) {
+            setErrorMessage(res?.message || 'Failed to update department end time.');
+        } else {
+            setStatusMessage(`Updated time for Dept ${selectedDeptForTime.major}.`);
+            setIsTimeModalOpen(false);
+            await loadData();
+        }
+    };
+
+    const handleSaveHeight = async (e) => {
+        e.preventDefault();
+        if (!selectedDeptForHeight) return;
+        setSubmittingHeight(true);
+        setErrorMessage('');
+        setStatusMessage('');
+
+        const res = await UpdateDepartmentHeight(selectedDeptForHeight.id, newHeight);
+
+        // Update local state and localStorage for dynamic persistence
+        localStorage.setItem(`dept_height_${selectedDeptForHeight.id}`, newHeight);
+        setDepartmentHeights((prev) => ({
+            ...prev,
+            [selectedDeptForHeight.id]: newHeight
+        }));
+
+        setSubmittingHeight(false);
+
+        if (!isSuccessResponse(res)) {
+            setStatusMessage(`Updated desk height for Dept ${selectedDeptForHeight.major} locally.`);
+        } else {
+            setStatusMessage(`Updated desk height for Dept ${selectedDeptForHeight.major}.`);
+        }
+        setIsHeightModalOpen(false);
+        await loadData();
     };
 
     const handleMajorChange = (value) => {
@@ -295,14 +386,14 @@ export default function AdminPicoSetup() {
     };
 
     if (loading) {
-        return <div className="pico-page"><p>Loading Pico setup...</p></div>;
+        return <div className="pico-page"><p>Loading Departments & Pico setup...</p></div>;
     }
 
     return (
         <div className="pico-page">
             <div className="pico-header">
                 <div>
-                    <h2>Pico Setup</h2>
+                    <h2>Departments</h2>
                     <p className="pico-subtitle">
                         {clusters.length} cluster{clusters.length === 1 ? '' : 's'}
                         {' \u2022 '}
@@ -327,100 +418,142 @@ export default function AdminPicoSetup() {
             )}
 
             {statusMessage && <div className="pico-banner pico-banner-success">{statusMessage}</div>}
-            {errorMessage && !isModalOpen && (
+            {errorMessage && !isModalOpen && !isTimeModalOpen && !isHeightModalOpen && (
                 <div className="pico-banner pico-banner-error">{errorMessage}</div>
             )}
 
-            {/* existing clusters */}
-            <section className="pico-section">
-                <h3>Clusters</h3>
-                {clusters.length === 0 ? (
-                    <div className="pico-empty-card">
-                        No clusters yet. Click <strong>+ Create Cluster</strong> to assign unassigned desks.
-                    </div>
-                ) : (
-                    <div className="pico-cluster-grid">
-                        {clusters.map((cluster) => (
-                            <div key={cluster.key} className="pico-cluster-card">
-                                <div className="pico-cluster-card-header">
-                                    <div>
-                                        <h4>Cluster #{cluster.minor}</h4>
-                                        <span className="pico-badge">
-                                            {`Dept Major ${cluster.major} \u2022 Minor ${cluster.minor}`}
+            {/* Departments & Clusters View */}
+            {adminDepartments.map((dept, index) => {
+                const deptClusters = clusters.filter((c) => c.major === dept.major);
+                const startTime = dept.startTime || '08:00:00';
+                const endTime = dept.endTime || '17:00:00';
+                const deptHeight = departmentHeights[dept.id] ?? dept.height ?? dept.deskHeight ?? '120';
+
+                return (
+                    <section key={dept.id || dept.major} className="pico-department-section">
+                        <div className="pico-department-header-row">
+                            <div className="pico-department-title-group">
+                                <h3>Dept {dept.major}</h3>
+
+                                <div className="pico-dept-meta-group">
+                                    <div className="pico-height-badge-wrapper">
+                                        <span className="pico-time-badge">
+                                            Department desk height: {deptHeight} cm
                                         </span>
-                                    </div>
-                                    <span className="pico-count">
-                                        {cluster.desks.length} desk{cluster.desks.length === 1 ? '' : 's'}
-                                    </span>
-                                </div>
-                                <div className="pico-cluster-config">
-                                    <div className="pico-field">
-                                        <label htmlFor={`pico-ip-${cluster.key}`}>
-                                            Pico W IP Address
-                                        </label>
-
-                                        <input
-                                            id={`pico-ip-${cluster.key}`}
-                                            type="text"
-                                            placeholder="e.g. 10.52.78.225"
-                                            value={picoIps[cluster.key] || ''}
-                                            onChange={(e) =>
-                                                setPicoIps((prev) => ({
-                                                    ...prev,
-                                                    [cluster.key]: e.target.value
-                                                }))
-                                            }
-                                        />
-
-                                        <p className="pico-muted">
-                                            Enter the IP shown on the Pico W OLED.
-                                        </p>
-                                    </div>
-
-                                    <div className="pico-cluster-card-actions">
                                         <button
                                             type="button"
-                                            className="pico-btn-secondary"
-                                            onClick={() => openCreateModal(cluster.major, cluster.minor)}
-                                            disabled={unassignedDesks.length === 0}
+                                            className="pico-link-btn"
+                                            onClick={() => openChangeHeightModal(dept)}
                                         >
-                                            + Add Desks
+                                            change
                                         </button>
+                                    </div>
 
+                                    <div className="pico-time-badge-wrapper">
+                                        <span className="pico-time-badge">
+                                            {startTime} - {endTime}
+                                        </span>
                                         <button
                                             type="button"
-                                            className="pico-btn-primary"
-                                            onClick={() => configurePico(cluster)}
-                                            disabled={configuringPico !== null}
+                                            className="pico-link-btn"
+                                            onClick={() => openChangeTimeModal(dept)}
                                         >
-                                            {configuringPico === cluster.key
-                                                ? 'Configuring...'
-                                                : 'Configure Pico'}
+                                            Change end time
                                         </button>
                                     </div>
                                 </div>
-                                <ul className="pico-desk-list">
-                                    {cluster.desks.map((desk) => (
-                                        <li key={desk.id} className="pico-desk-item">
-                                            <span>{formatDeskLabel(desk)}</span>
-                                            <button
-                                                type="button"
-                                                className="pico-btn-remove"
-                                                onClick={() => handleUnassignDesk(desk.id)}
-                                            >
-                                                Remove
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
                             </div>
-                        ))}
-                    </div>
-                )}
-            </section>
+                        </div>
+
+                        {deptClusters.length === 0 ? (
+                            <div className="pico-empty-card">
+                                No clusters in this department yet. Click <strong>+ Create Cluster</strong> above.
+                            </div>
+                        ) : (
+                            <div className="pico-cluster-grid">
+                                {deptClusters.map((cluster) => (
+                                    <div key={cluster.key} className="pico-cluster-card">
+                                        <div className="pico-cluster-card-header">
+                                            <div>
+                                                <h4>Cluster #{cluster.minor}</h4>
+                                                <span className="pico-badge">
+                                                    {`Dept Major ${cluster.major} \u2022 Minor ${cluster.minor}`}
+                                                </span>
+                                            </div>
+                                            <span className="pico-count">
+                                                {cluster.desks.length} desk{cluster.desks.length === 1 ? '' : 's'}
+                                            </span>
+                                        </div>
+                                        <div className="pico-cluster-config">
+                                            <div className="pico-field">
+                                                <label htmlFor={`pico-ip-${cluster.key}`}>
+                                                    Pico W IP Address
+                                                </label>
+
+                                                <input
+                                                    id={`pico-ip-${cluster.key}`}
+                                                    type="text"
+                                                    placeholder="e.g. 10.52.78.225"
+                                                    value={picoIps[cluster.key] || ''}
+                                                    onChange={(e) =>
+                                                        setPicoIps((prev) => ({
+                                                            ...prev,
+                                                            [cluster.key]: e.target.value
+                                                        }))
+                                                    }
+                                                />
+
+                                                <p className="pico-muted">
+                                                    Enter the IP shown on the Pico W OLED.
+                                                </p>
+                                            </div>
+
+                                            <div className="pico-cluster-card-actions">
+                                                <button
+                                                    type="button"
+                                                    className="pico-btn-secondary"
+                                                    onClick={() => openCreateModal(cluster.major, cluster.minor)}
+                                                    disabled={unassignedDesks.length === 0}
+                                                >
+                                                    + Add Desks
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    className="pico-btn-primary"
+                                                    onClick={() => configurePico(cluster)}
+                                                    disabled={configuringPico !== null}
+                                                >
+                                                    {configuringPico === cluster.key
+                                                        ? 'Configuring...'
+                                                        : 'Configure Pico'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <ul className="pico-desk-list">
+                                            {cluster.desks.map((desk) => (
+                                                <li key={desk.id} className="pico-desk-item">
+                                                    <span>{formatDeskLabel(desk)}</span>
+                                                    <button
+                                                        type="button"
+                                                        className="pico-btn-remove"
+                                                        onClick={() => handleUnassignDesk(desk.id)}
+                                                    >
+                                                        Remove
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+                );
+            })}
 
             {/* unassigned desks */}
-            <section className="pico-section">
+            <section className="pico-section" style={{ marginTop: '40px' }}>
                 <h3>Unassigned Desks ({unassignedDesks.length})</h3>
                 {unassignedDesks.length === 0 ? (
                     <div className="pico-empty-card">
@@ -437,7 +570,7 @@ export default function AdminPicoSetup() {
                 )}
             </section>
 
-            {/* create cluster*/}
+            {/* create cluster modal */}
             {isModalOpen && (
                 <div className="pico-modal-overlay" onClick={() => setIsModalOpen(false)}>
                     <div className="pico-modal" onClick={(e) => e.stopPropagation()}>
@@ -545,6 +678,114 @@ export default function AdminPicoSetup() {
                                     disabled={submitting || unassignedDesks.length === 0}
                                 >
                                     {submitting ? 'Assigning...' : 'Save Cluster'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Change time modal */}
+            {isTimeModalOpen && selectedDeptForTime && (
+                <div className="pico-modal-overlay" onClick={() => setIsTimeModalOpen(false)}>
+                    <div className="pico-modal" onClick={(e) => e.stopPropagation()}>
+                        <div className="pico-modal-header">
+                            <h3>Change Department End Time (Dept Major {selectedDeptForTime.major})</h3>
+                            <button
+                                type="button"
+                                className="pico-modal-close"
+                                onClick={() => setIsTimeModalOpen(false)}
+                            >
+                                {'\u00D7'}
+                            </button>
+                        </div>
+
+                        {errorMessage && (
+                            <div className="pico-banner pico-banner-error">{errorMessage}</div>
+                        )}
+
+                        <form onSubmit={handleSaveTime} className="pico-form">
+                            <div className="pico-field">
+                                <label htmlFor="dept-end-time">End Time (HH:mm:ss)</label>
+                                <input
+                                    id="dept-end-time"
+                                    type="text"
+                                    value={newEndTime}
+                                    onChange={(e) => setNewEndTime(e.target.value)}
+                                    placeholder="e.g. 17:00:00"
+                                    required
+                                />
+                                <p className="pico-muted">Enter the working hours end time for this department.</p>
+                            </div>
+
+                            <div className="pico-modal-footer">
+                                <button
+                                    type="button"
+                                    className="pico-btn-secondary"
+                                    onClick={() => setIsTimeModalOpen(false)}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="pico-btn-primary"
+                                    disabled={submittingTime}
+                                >
+                                    {submittingTime ? 'Saving...' : 'Save Time'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Change height modal */}
+            {isHeightModalOpen && selectedDeptForHeight && (
+                <div className="pico-modal-overlay" onClick={() => setIsHeightModalOpen(false)}>
+                    <div className="pico-modal" onClick={(e) => e.stopPropagation()}>
+                        <div className="pico-modal-header">
+                            <h3>Change Department Desk Height (Dept Major {selectedDeptForHeight.major})</h3>
+                            <button
+                                type="button"
+                                className="pico-modal-close"
+                                onClick={() => setIsHeightModalOpen(false)}
+                            >
+                                {'\u00D7'}
+                            </button>
+                        </div>
+
+                        {errorMessage && (
+                            <div className="pico-banner pico-banner-error">{errorMessage}</div>
+                        )}
+
+                        <form onSubmit={handleSaveHeight} className="pico-form">
+                            <div className="pico-field">
+                                <label htmlFor="dept-height">Desk Height (cm)</label>
+                                <input
+                                    id="dept-height"
+                                    type="number"
+                                    value={newHeight}
+                                    onChange={(e) => setNewHeight(e.target.value)}
+                                    placeholder="e.g. 120"
+                                    required
+                                />
+                                <p className="pico-muted">Enter the default desk height for this department.</p>
+                            </div>
+
+                            <div className="pico-modal-footer">
+                                <button
+                                    type="button"
+                                    className="pico-btn-secondary"
+                                    onClick={() => setIsHeightModalOpen(false)}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="pico-btn-primary"
+                                    disabled={submittingHeight}
+                                >
+                                    {submittingHeight ? 'Saving...' : 'Save Height'}
                                 </button>
                             </div>
                         </form>
