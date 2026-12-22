@@ -64,9 +64,7 @@ export async function approveUser(id, approvalData)
         const response = await fetch(`${BASE_URL}/users/${id}/approve`,
             {
                 method: 'PATCH',
-                headers: {
-                    'Content-Type':'application/json'
-                },
+                headers: getAuthHeaders(),
                 body: JSON.stringify(approvalData)
             }
         )
