@@ -5,10 +5,10 @@ import {
     getPendingUsers,
     getDepartments,
     getAllUsers,
-    getReports
+    getReports,
+    liftAllDesks
 } from '../services/api';
 import { getAdminDepartments, getDeskDepartmentId } from '../services/adminDepRights';
-import { getDesks, getPendingUsers, liftAllDesks } from '../services/api';
 
 function AdminScreen() {
     const navigate = useNavigate();

@@ -253,7 +253,7 @@ export async function unassignDesk(
 
     // pico cluster endpoints
 
-    export async function createDepartment(major, startTime = '08:00:00', endTime = '17:00:00') {
+    export async function createDepartment(major, startTime = '08:00:00', endTime = null) {
         try {
             const response = await fetch(`${BASE_URL}/departments`, {
                 method: 'POST',
@@ -316,5 +316,41 @@ export async function unassignDesk(
         } catch (error) {
             console.error('Error lifting all desks:', error);
             return false;
+        }
+    }
+
+    export async function UpdateDepartmentEndTime(deptId, endTime){
+        try {
+            const response = await fetch(`${BASE_URL}/departments/${deptId}/end-time`, {
+                method: 'PUT',
+                headers: getAuthHeaders(),
+                body: JSON.stringify(endTime)
+            });
+            const data = await response.json().catch(() => null);
+            if (!response.ok) {
+                return { ok: false, message: data?.message || 'Failed to update department end time' };
+            }
+            return { ok: true, data };
+        } catch (error) {
+            console.error("Error updating department end time:", error);
+            return { ok: false, message: 'Network error updating department end time' };
+        }
+    }
+
+    export async function UpdateDepartmentHeight(deptId, height){
+        try {
+            const response = await fetch(`${BASE_URL}/departments/${deptId}/height`, {
+                method: 'PUT',
+                headers: getAuthHeaders(),
+                body: JSON.stringify(Number(height))
+            });
+            const data = await response.json().catch(() => null);
+            if (!response.ok) {
+                return { ok: false, message: data?.message || 'Failed to update department height' };
+            }
+            return { ok: true, data };
+        } catch (error) {
+            console.error("Error updating department height:", error);
+            return { ok: false, message: 'Network error updating department height' };
         }
     }

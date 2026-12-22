@@ -171,7 +171,7 @@ describe('createDepartment', () => {
         expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/departments`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ major: 12, startTime: '08:00:00', endTime: '17:00:00' })
+            body: JSON.stringify({ major: 12, startTime: '08:00:00', endTime: null })
         });
     });
 
