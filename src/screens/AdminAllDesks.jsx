@@ -164,6 +164,7 @@ function AdminAllDesks() {
             {selectedDesk && (
                 <EditDeskModal
                     desk={selectedDesk}
+                    desks={desks}
                     departments={ownedDepartments}
                     users={manageableUsers}
                     onClose={() => setSelectedDesk(null)}
@@ -173,12 +174,17 @@ function AdminAllDesks() {
     );
 }
 
-function EditDeskModal({ desk, departments, users, onClose }) {
+function EditDeskModal({ desk, desks, departments, users, onClose }) {
     const [selectedDepartment, setSelectedDepartment] = useState(
         getDeskDepartmentId(desk) || ''
     );
     const [selectedUser, setSelectedUser] = useState(desk.employeeId || '');
     const [cluster, setCluster] = useState(desk.minor ?? '');
+
+    const getUserCurrentDesk = (userId) =>
+        desks.find((d) => d.employeeId === userId && d.id !== desk.id);
+
+    const transferFromDesk = selectedUser ? getUserCurrentDesk(selectedUser) : null;
 
     async function handleSave() {
         if (!selectedDepartment) {
@@ -210,22 +216,28 @@ function EditDeskModal({ desk, departments, users, onClose }) {
         const previousUser = desk.employeeId || '';
 
         if (selectedUser !== previousUser) {
+            if (previousUser) {
+                const unassignResult = await unassignDesk(desk.id, previousUser);
+                if (!unassignResult) {
+                    alert('Failed to unassign previous user');
+                    return;
+                }
+            }
+
             if (selectedUser) {
                 const assignResult = await assignDesk(desk.id, selectedUser);
                 if (!assignResult) {
                     alert('Failed to assign user');
                     return;
                 }
-            } else if (previousUser) {
-                const unassignResult = await unassignDesk(desk.id, previousUser);
-                if (!unassignResult) {
-                    alert('Failed to unassign user');
-                    return;
-                }
             }
         }
 
-        alert('Desk updated successfully');
+        alert(
+            transferFromDesk
+                ? 'Employee transferred to new desk with their settings'
+                : 'Desk updated successfully'
+        );
         window.location.reload();
     }
 
@@ -271,12 +283,23 @@ function EditDeskModal({ desk, departments, users, onClose }) {
                     <option value="">Unassigned</option>
                     {[...users]
                         .sort((a, b) => a.name.localeCompare(b.name))
-                        .map((user) => (
-                            <option key={user.id} value={user.id}>
-                                {user.name}
-                            </option>
-                        ))}
+                        .map((user) => {
+                            const existingDesk = getUserCurrentDesk(user.id);
+                            return (
+                                <option key={user.id} value={user.id}>
+                                    {existingDesk
+                                        ? `${user.name} (Move from Desk ${existingDesk.externalDeskId || existingDesk.id})`
+                                        : user.name}
+                                </option>
+                            );
+                        })}
                 </select>
+
+                {transferFromDesk && (
+                    <div className="label">
+                        Will transfer from Desk {transferFromDesk.externalDeskId || transferFromDesk.id} and keep height settings.
+                    </div>
+                )}
 
                 <div className="action-row">
                     <button className="accept-button" onClick={handleSave}>
